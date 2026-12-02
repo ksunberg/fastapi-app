@@ -1,18 +1,9 @@
 from fastapi import FastAPI, Depends
 from security import create_jwt_token, get_user_from_token
 from models import User
+from db import USERS_DATA, get_user
 
 app = FastAPI()
-
-USERS_DATA = [
-    {"username": "admin", "password": "adminpass"}
-]
-
-def get_user(username: str):
-    for user in USERS_DATA:
-        if user.get("username") == username:
-            return user
-    return None
 
 @app.post("/login")
 async def login(user_in: User):
@@ -26,5 +17,5 @@ async def login(user_in: User):
 async def about_me(current_user: str = Depends(get_user_from_token)):
     user = get_user(current_user)
     if user:
-        return user
+        return {"massage": "работает все"}
     return {"error": "User not found"}

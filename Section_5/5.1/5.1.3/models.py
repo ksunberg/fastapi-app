@@ -1,6 +1,8 @@
-from pydantic import BaseModel
 from datetime import datetime
 from typing import Optional
+
+from pydantic import BaseModel
+
 
 class UserBase(BaseModel):
     username: str
@@ -18,15 +20,16 @@ class UserResponse(UserBase):
     class Config:
         from_attributes = True
 
+
 class TodoBase(BaseModel):
     title: str
-    description: Optional[str] = None
+    description: str = ""
     completed: bool = False
-    user_id: int
+    user_id: Optional[int] = None
 
 
 class TodoCreate(TodoBase):
-    pass
+    user_id: int
 
 
 class TodoUpdate(BaseModel):
@@ -38,8 +41,6 @@ class TodoUpdate(BaseModel):
 
 class TodoResponse(TodoBase):
     id: int
-    created_at: datetime
-    updated_at: datetime
 
     class Config:
         from_attributes = True

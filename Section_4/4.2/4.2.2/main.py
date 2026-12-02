@@ -1,85 +1,49 @@
+import time
 from fastapi import FastAPI, HTTPException, Request, status, Depends
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from passlib.context import CryptContext
 from models import users_db, UserRegister, UserLogin
-import jwt
-from datetime import datetime, timedelta
+from security import hash_password, verify_password, verify_token, create_access_token
 
 app = FastAPI()
 
-SECRET_KEY = "my-secret-key"
-ALGORITHM = "HS256"
-TOKEN_EXPIRE_MINUTES = 30
-
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-security = HTTPBearer()
+_LIMITS = {"/register": 1, "/login": 5}
+_hits: dict[tuple[str, str], list[float]] = {}
 
 
-
-def hash_password(password: str) -> str:
-    return pwd_context.hash(password)
-
-
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
-
-
-def create_access_token(username: str) -> str:
-    payload = {
-        "sub": username,
-        "exp": datetime.utcnow() + timedelta(minutes=TOKEN_EXPIRE_MINUTES)
-    }
-    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+def rate_limit(request: Request):
+    key = (request.url.path, request.client.host if request.client else "unknown")
+    now = time.monotonic()
+    hits = [t for t in _hits.get(key, []) if now - t < 60]
+    if len(hits) >= _LIMITS.get(request.url.path, 10**9):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many requests")
+    _hits[key] = hits + [now]
 
 
-def decode_token(token: str) -> str:
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        return payload.get("sub")
-    except:
-        return None
-
-
-async def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
-    token = credentials.credentials
-    username = decode_token(token)
-    if not username:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token"
-        )
-    return username
-
-
-@app.post("/register")
-async def register(user: UserRegister):
+@app.post("/register", status_code=status.HTTP_201_CREATED)#, dependencies=[Depends(rate_limit)])
+async def register(user: UserRegister, request: Request):
+    rate_limit(request)
     if user.username in users_db:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="User already exists"
         )
-
     hashed_password = hash_password(user.password)
     users_db[user.username] = hashed_password
-
     return {"message": "New user created"}
 
 
-@app.post("/login")
+@app.post("/login", dependencies=[Depends(rate_limit)])
 async def login(user: UserLogin):
     if user.username not in users_db:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found"
         )
-
     stored_hash = users_db[user.username]
     if not verify_password(user.password, stored_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authorization failed"
         )
-
     access_token = create_access_token(user.username)
     return {
         "access_token": access_token,

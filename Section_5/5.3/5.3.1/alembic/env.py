@@ -34,6 +34,28 @@ if config.config_file_name is not None:
 # target_metadata = mymodel.Base.metadata
 target_metadata = Base.metadata
 
+
+def include_object(object, name, type_, reflected, compare_to):
+    """Защита от удаления таблиц, которые не относятся к этому заданию.
+
+    Все задания курса используют одну и ту же базу PostgreSQL, а в
+    ``Base.metadata`` каждого задания описаны только его собственные таблицы.
+    Без этого фильтра ``alembic revision --autogenerate`` считает все
+    остальные таблицы лишними и добавляет в миграцию ``op.drop_table(...)``.
+    """
+    if type_ == "table":
+        # Служебные таблицы Alembic (в т.ч. от других заданий) не трогаем.
+        if name.startswith("alembic_version"):
+            return False
+        # Таблица есть в БД, но не описана в моделях текущего задания.
+        if reflected and compare_to is None:
+            return False
+    else:
+        table = getattr(object, "table", None)
+        if table is not None and table.name not in target_metadata.tables:
+            return False
+    return True
+
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
 # my_important_option = config.get_main_option("my_important_option")
@@ -58,6 +80,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        include_object=include_object,
     )
 
     with context.begin_transaction():
@@ -79,7 +102,9 @@ def run_migrations_online() -> None:
 
     with connectable.connect() as connection:
         context.configure(
-            connection=connection, target_metadata=target_metadata
+            connection=connection,
+            target_metadata=target_metadata,
+            include_object=include_object,
         )
 
         with context.begin_transaction():
